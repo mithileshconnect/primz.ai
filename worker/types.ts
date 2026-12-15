@@ -4,6 +4,7 @@ export interface Env {
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   META_APP_ID?: string;
+  META_LOGIN_CONFIG_ID?: string;
   META_APP_SECRET?: string;
   META_REDIRECT_URI?: string;
   META_WEBHOOK_VERIFY_TOKEN?: string;

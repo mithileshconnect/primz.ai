@@ -2,7 +2,7 @@ import type { AuthUser, Env, WorkerExecutionContext } from './types';
 import { getAuthUser } from './lib/auth';
 import { dbRequest, q } from './lib/db';
 import { decryptToken, encryptToken, createOAuthState, verifyOAuthState, verifyMetaSignature } from './lib/crypto';
-import { exchangeInstagramCode, exchangeLongLivedToken, getInstagramProfile, refreshLongLivedToken, sendInstagramMessage } from './lib/meta';
+import { exchangeUnifiedLoginCode, getAssignedInstagramAccounts, refreshLongLivedToken, sendInstagramMessage } from './lib/meta';
 import { generateBusinessReply } from './lib/ai';
 import { processInstagramWebhook } from './lib/automations';
 import { error, json, readJson, redirect } from './lib/http';
@@ -66,16 +66,19 @@ async function consumeOAuthState(env: Env, state: string): Promise<string | null
 
 async function handleConnect(request: Request, env: Env): Promise<Response> {
   const user = await requireUser(request, env);
-  if (!env.META_APP_ID || !env.META_REDIRECT_URI) return error('Instagram connection is not configured yet. Add META_APP_ID and META_REDIRECT_URI to the Worker secrets.', 503);
+  if (!env.META_APP_ID || !env.META_LOGIN_CONFIG_ID || !env.META_REDIRECT_URI) {
+    return error('Instagram connection is not configured yet. Add META_APP_ID, META_LOGIN_CONFIG_ID and META_REDIRECT_URI to the Worker environment.', 503);
+  }
   const state = await issueOAuthState(env, user.id);
-  const url = new URL('https://www.instagram.com/oauth/authorize');
+  const url = new URL('https://www.facebook.com/dialog/oauth');
   url.searchParams.set('client_id', env.META_APP_ID);
+  url.searchParams.set('config_id', env.META_LOGIN_CONFIG_ID);
   url.searchParams.set('redirect_uri', env.META_REDIRECT_URI);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', 'instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments');
+  url.searchParams.set('override_default_response_type', 'true');
+  url.searchParams.set('display', 'popup');
+  url.searchParams.set('prompt', 'login');
   url.searchParams.set('state', state);
-  url.searchParams.set('enable_fb_login', '0');
-  url.searchParams.set('force_authentication', '1');
   return json({ url: url.toString() });
 }
 
@@ -92,14 +95,18 @@ async function handleInstagramCallback(request: Request, env: Env): Promise<Resp
   const userId = await consumeOAuthState(env, state);
   if (!userId) return redirect(`${base}/instagram?error=${encodeURIComponent('Instagram connection expired. Please try again.')}`);
   try {
-    const shortToken = await exchangeInstagramCode(env, code);
-    const longToken = await exchangeLongLivedToken(env, shortToken.access_token);
-    const profile = await getInstagramProfile(env, longToken.access_token);
-    if (profile.account_type && !['BUSINESS', 'CREATOR'].includes(profile.account_type.toUpperCase())) {
-      return redirect(`${base}/instagram?error=${encodeURIComponent('Please connect an eligible Instagram professional account (Business or Creator).')}`);
+    const token = await exchangeUnifiedLoginCode(env, code);
+    const assignedAccounts = await getAssignedInstagramAccounts(env, token.access_token);
+    if (assignedAccounts.length === 0) {
+      throw new Error('No Instagram professional account was shared with Primz. During Meta login, select an eligible Instagram account in your business portfolio and grant the requested access.');
     }
-    const encrypted = await encryptToken(env, longToken.access_token);
-    const expiresAt = longToken.expires_in ? new Date(Date.now() + longToken.expires_in * 1000).toISOString() : null;
+    if (assignedAccounts.length > 1) {
+      throw new Error('More than one Instagram account was shared. This Primz workspace currently supports one connected Instagram account; reconnect and select only one.');
+    }
+    const profile = assignedAccounts[0];
+    // This configuration is set to a non-expiring System User token, so no legacy Instagram token exchange/refresh is used.
+    const encrypted = await encryptToken(env, token.access_token);
+    const expiresAt = null;
     const accountOwner = await dbRequest<Array<{ id: string; user_id: string }>>(env, `instagram_connections?select=id,user_id&ig_user_id=eq.${q(profile.user_id)}&limit=1`);
     if (accountOwner[0] && accountOwner[0].user_id !== userId) {
       throw new Error('This Instagram account is already connected to another Primz workspace.');
@@ -110,8 +117,8 @@ async function handleInstagramCallback(request: Request, env: Env): Promise<Resp
       account_type: profile.account_type || null,
       encrypted_access_token: encrypted,
       token_expires_at: expiresAt,
-      scopes: ['instagram_business_basic', 'instagram_business_manage_messages', 'instagram_business_manage_comments'],
-      last_refreshed_at: new Date().toISOString(),
+      scopes: ['instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments'],
+      last_refreshed_at: null,
       disconnected_at: null,
     };
     if (existingAccount[0]) {

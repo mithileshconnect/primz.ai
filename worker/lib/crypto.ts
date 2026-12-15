@@ -57,7 +57,7 @@ function encryptionKey(env: Env): Promise<CryptoKey> {
 export async function encryptToken(env: Env, token: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await encryptionKey(env);
-  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoder.encode(token));
+  const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv.buffer as ArrayBuffer }, key, encoder.encode(token).buffer as ArrayBuffer);
   return `v1.${toBase64Url(iv)}.${toBase64Url(new Uint8Array(encrypted))}`;
 }
 
@@ -65,7 +65,7 @@ export async function decryptToken(env: Env, value: string): Promise<string> {
   const [version, ivText, cipherText] = value.split('.');
   if (version !== 'v1' || !ivText || !cipherText) throw new Error('Stored Instagram token has an unsupported format.');
   const key = await encryptionKey(env);
-  const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(ivText) }, key, fromBase64Url(cipherText));
+  const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(ivText).buffer as ArrayBuffer }, key, fromBase64Url(cipherText).buffer as ArrayBuffer);
   return decoder.decode(clear);
 }
 

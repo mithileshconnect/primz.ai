@@ -46,9 +46,12 @@ export async function verifyOAuthState(env: Env, state: string): Promise<string 
 
 function encryptionKey(env: Env): Promise<CryptoKey> {
   if (!env.IG_TOKEN_ENCRYPTION_KEY) throw new Error('IG_TOKEN_ENCRYPTION_KEY is not configured.');
-  const bytes = Uint8Array.from(atob(env.IG_TOKEN_ENCRYPTION_KEY), (char) => char.charCodeAt(0));
-  if (bytes.length !== 32) throw new Error('IG_TOKEN_ENCRYPTION_KEY must be base64 for exactly 32 bytes.');
-  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const decoded = Uint8Array.from(atob(env.IG_TOKEN_ENCRYPTION_KEY), (char) => char.charCodeAt(0));
+  if (decoded.length !== 32) throw new Error('IG_TOKEN_ENCRYPTION_KEY must be base64 for exactly 32 bytes.');
+  // Copy into an ArrayBuffer-backed view to satisfy current TypeScript DOM BufferSource types.
+  const bytes = new Uint8Array(new ArrayBuffer(decoded.length));
+  bytes.set(decoded);
+  return crypto.subtle.importKey('raw', bytes.buffer, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
 export async function encryptToken(env: Env, token: string): Promise<string> {

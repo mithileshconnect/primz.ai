@@ -61,6 +61,7 @@ Text variables:
 - `SUPABASE_URL` = Supabase project URL
 - `SUPABASE_ANON_KEY` = Supabase publishable/anon key
 - `META_APP_ID` = Meta app ID
+- `META_LOGIN_CONFIG_ID` = Facebook Login for Business configuration ID from Instagram API setup with Unified Login
 - `META_REDIRECT_URI` = `https://primz.pages.dev/api/instagram/callback` (replace hostname if your project name differs)
 - `META_WEBHOOK_VERIFY_TOKEN` = same verification token you enter in Meta webhook settings
 - `META_GRAPH_VERSION` = API version supported by your Meta app
@@ -80,12 +81,14 @@ Do not put secrets in GitHub, source code, `VITE_` variables, or screenshots. Pa
 
 ## 6. Configure Meta
 
-1. Configure the central Primz Meta developer app and Instagram Login product.
-2. Add the exact OAuth redirect URI: `https://primz.pages.dev/api/instagram/callback`.
-3. Configure webhook callback URL: `https://primz.pages.dev/api/instagram/webhook`.
-4. Use the same `META_WEBHOOK_VERIFY_TOKEN` value in Meta.
-5. Subscribe to the required supported messaging/comment webhook fields.
-6. Request the permissions required by the product and complete Meta App Review/Advanced Access and business verification where applicable.
+1. Configure the central Primz Meta developer app and the Instagram API use case with Unified Login.
+2. Create a Facebook Login for Business configuration using a System-user access token, Never expiration, and `instagram_basic`, `instagram_manage_messages`, and `instagram_manage_comments`.
+3. Add the exact OAuth redirect URI: `https://primz.pages.dev/api/instagram/callback`.
+4. Set `META_LOGIN_CONFIG_ID` to the configuration ID shown by Meta.
+5. Configure webhook callback URL: `https://primz.pages.dev/api/instagram/webhook` and use the same `META_WEBHOOK_VERIFY_TOKEN` value in Meta.
+6. Subscribe to the required supported messaging/comment webhook fields and complete Meta App Review/Advanced Access and business verification where applicable.
+
+With Unified Login, each customer must select and share an eligible Instagram professional account from a business portfolio during authorization. The current Primz workspace implementation accepts one assigned Instagram account per workspace.
 
 Customers authorize Primz's central app; they do not create their own Meta developer apps. This code does not bypass Meta eligibility, App Review, Advanced Access, or messaging-window policies.
 

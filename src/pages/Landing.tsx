@@ -1,6 +1,6 @@
 import { ArrowRight, Bot, Check, ChevronRight, Instagram, MessageCircle, MessagesSquare, MousePointer2, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Button } from '../components/ui';
+import { Badge, Button } from '../components/ui';
 
 const features = [
   { icon: MessageCircle, title: 'DM automation', copy: 'Reply to incoming messages with clear rules, helpful answers, and a human handoff when needed.' },

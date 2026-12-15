@@ -30,7 +30,7 @@ export async function exchangeUnifiedLoginCode(env: Env, code: string): Promise<
 /** Lists Instagram professional accounts explicitly assigned to the business integration token. */
 export async function getAssignedInstagramAccounts(env: Env, token: string): Promise<InstagramProfile[]> {
   const url = new URL(`https://graph.facebook.com/${graphVersion(env)}/me/assigned_instagram_accounts`);
-  url.searchParams.set('fields', 'id,username,account_type');
+  url.searchParams.set('fields', 'id,username');
   url.searchParams.set('access_token', token);
   const response = await fetch(url);
   const data = await response.json() as {

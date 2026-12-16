@@ -33,6 +33,7 @@ export async function onRequest({ request }) {
     });
     if (!validation.ok) return json({ error: "Your Twitch connection expired. Connect Twitch again." }, 401);
     const identity = await validation.json();
+    if (identity.client_id !== env.TWITCH_CLIENT_ID) return json({ error: "This Twitch account is connected to a different app. Reconnect Twitch." }, 401);
     const clientId = identity.client_id;
     const scopes = identity.scopes || [];
     if (!scopes.includes("editor:manage:clips") && !scopes.includes("channel:manage:clips")) {

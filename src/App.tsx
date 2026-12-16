@@ -9,7 +9,7 @@ import ClipStudio from './pages/ClipStudio';
 function AuthRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="flex min-h-screen items-center justify-center bg-ink text-xs text-muted">Loading…</div>;
-  return user ? <Navigate to="/dashboard" replace /> : children;
+  return user ? <Navigate to="/clip-studio" replace /> : children;
 }
 
 function ProtectedClipStudio() {

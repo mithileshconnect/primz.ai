@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown,
+  Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Bot, Check, CheckCircle2, ChevronDown, Clapperboard,
   CircleHelp, Clock3, CreditCard, FileText, Filter, Inbox, Instagram, LayoutDashboard, LoaderCircle,
   LogOut, MessageCircle, MessagesSquare, MoreHorizontal, Plus, RefreshCw, Search, Send, Settings,
   ShieldCheck, Sparkles, Trash2, Users, Workflow, X, Zap,
@@ -21,6 +21,7 @@ const navigation = [
   { path: '/leads', label: 'Leads', icon: Users },
   { path: '/analytics', label: 'Analytics', icon: Activity },
   { path: '/knowledge', label: 'Knowledge base', icon: FileText },
+  { path: '/clip-studio', label: 'Clip Studio', icon: Clapperboard },
 ];
 const secondaryNavigation = [
   { path: '/instagram', label: 'Instagram connection', icon: Instagram },

@@ -17,9 +17,13 @@ function fromBase64Url(value: string): Uint8Array {
 
 async function hmac(secret: string, input: string): Promise<string> {
   const raw = encoder.encode(secret);
-  const keyBytes = new Uint8Array(new ArrayBuffer(raw.byteLength));\n  keyBytes.set(raw);\n  const key = await crypto.subtle.importKey('raw', keyBytes.buffer as ArrayBuffer, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const keyBytes = new Uint8Array(new ArrayBuffer(raw.byteLength));
+  keyBytes.set(raw);
+  const key = await crypto.subtle.importKey('raw', keyBytes.buffer as ArrayBuffer, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const data = encoder.encode(input);
-  const dataBytes = new Uint8Array(new ArrayBuffer(data.byteLength));\n  dataBytes.set(data);\n  const signature = await crypto.subtle.sign('HMAC', key, dataBytes.buffer as ArrayBuffer);
+  const dataBytes = new Uint8Array(new ArrayBuffer(data.byteLength));
+  dataBytes.set(data);
+  const signature = await crypto.subtle.sign('HMAC', key, dataBytes.buffer as ArrayBuffer);
   return toBase64Url(new Uint8Array(signature));
 }
 
@@ -74,9 +78,13 @@ export async function decryptToken(env: Env, value: string): Promise<string> {
 export async function verifyMetaSignature(secret: string, rawBody: string, header: string | null): Promise<boolean> {
   if (!header?.startsWith('sha256=')) return false;
   const raw = encoder.encode(secret);
-  const keyBytes = new Uint8Array(new ArrayBuffer(raw.byteLength));\n  keyBytes.set(raw);\n  const key = await crypto.subtle.importKey('raw', keyBytes.buffer as ArrayBuffer, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const keyBytes = new Uint8Array(new ArrayBuffer(raw.byteLength));
+  keyBytes.set(raw);
+  const key = await crypto.subtle.importKey('raw', keyBytes.buffer as ArrayBuffer, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const data = encoder.encode(rawBody);
-  const dataBytes = new Uint8Array(new ArrayBuffer(data.byteLength));\n  dataBytes.set(data);\n  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, dataBytes.buffer as ArrayBuffer));
+  const dataBytes = new Uint8Array(new ArrayBuffer(data.byteLength));
+  dataBytes.set(data);
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, dataBytes.buffer as ArrayBuffer));
   const hex = [...digest].map((n) => n.toString(16).padStart(2, '0')).join('');
   const expected = `sha256=${hex}`;
   if (expected.length !== header.length) return false;

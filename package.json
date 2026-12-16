@@ -1,35 +1,9 @@
 {
-  "name": "primz-ai",
+  "name": "primz-clip-studio",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build && esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/_worker.js",
-    "typecheck": "tsc --noEmit",
-    "preview": "vite preview --host 0.0.0.0",
-    "worker:dev": "wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
-    "wrangler:types": "wrangler types",
-    "build:pages": "tsc --noEmit && vite build && esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/_worker.js"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "2.89.0",
-    "lucide-react": "0.468.0",
-    "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "react-router-dom": "7.1.1"
-  },
-  "devDependencies": {
-    "@types/react": "19.0.8",
-    "@types/react-dom": "19.0.3",
-    "@vitejs/plugin-react": "5.0.0",
-    "autoprefixer": "10.4.20",
-    "postcss": "8.5.1",
-    "tailwindcss": "3.4.17",
-    "typescript": "5.9.3",
-    "vite": "7.1.0",
-    "wrangler": "4.53.0",
-    "esbuild": "0.25.5"
-  }
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": { "@supabase/supabase-js": "^2.49.1", "hls.js": "^1.5.18" },
+  "devDependencies": { "vite": "^6.1.0" }
 }

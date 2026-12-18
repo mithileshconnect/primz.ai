@@ -41,10 +41,16 @@ async function requestGroq(apiKey,model,chunk,duration){
  const finishReason=String(data.choices?.[0]?.finish_reason||"unknown");
  if(finishReason==="length")throw new Error("Groq cut off its plain-text response at the output-token limit. Preview: "+raw.slice(0,180));
  if(!raw||raw.toUpperCase()==="NONE")return [];
- // Plain-text delimiter format avoids Groq's unreliable constrained/free-form JSON generation.
- const match=raw.match(/CLIP\s*\|\s*(-?\d+(?:\.\d+)?)\s*\|\s*(-?\d+(?:\.\d+)?)\s*\|\s*(\d{1,3})\s*\|\s*(.+)/i);
- if(!match)throw new Error("Groq returned an unexpected clip format. Expected CLIP|start|end|score|title. Preview: "+raw.slice(0,180));
- return [{start:Number(match[1]),end:Number(match[2]),score:Number(match[3]),title:match[4].trim(),hook:"",reason:""}];
+ // Parse the delimiter format tolerantly: Groq may add fences, quotes, hidden
+ // Unicode characters, or extra whitespace even when the visible line is valid.
+ const cleaned=raw.replace(/[\\u200B-\\u200D\\uFEFF]/g,"").replace(/[｜¦]/g,"|");
+ const line=cleaned.split(/\\r?\\n/).map(x=>x.trim().replace(/^`+|`+$/g,"").replace(/^["']|["']$/g,"")).find(x=>/^CLIP\\s*\\|/i.test(x));
+ const fields=line?line.split("|").map(x=>x.trim()):[];
+ const start=Number(fields[1]),end=Number(fields[2]),score=Number(fields[3]),title=fields.slice(4).join("|").trim();
+ if(fields.length<5||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||!title){
+  throw new Error("Groq returned an unreadable clip line. Preview: "+raw.slice(0,180));
+ }
+ return [{start,end,score,title,hook:"",reason:""}];
 }
 export async function onRequestPost({request,env}){
  try{

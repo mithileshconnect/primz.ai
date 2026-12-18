@@ -30,7 +30,7 @@ export async function onRequestPost({request,env}){
    input={videoUrl:input.videoUrl,clips:input.clips,quality:"720p",enableFallbacks:false,maxRetries:2};
   }
   const payload=JSON.stringify(input);if(payload.length>50000)return json({error:"Actor input is too large."},413);
-  const endpoint="https://api.apify.com/v2/acts/"+encodeURIComponent(actorId)+"/run-sync-get-dataset-items?token="+encodeURIComponent(env.APIFY_API_TOKEN)+"&timeout=120&memory=1024";
+  const endpoint="https://api.apify.com/v2/acts/"+encodeURIComponent(actorId)+"/run-sync-get-dataset-items?token="+encodeURIComponent(env.APIFY_API_TOKEN)+"&timeout=300&memory=1024";
   const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:payload});
   const raw=await response.text();if(!response.ok)return json({error:"Apify Actor failed ("+response.status+").",details:raw.slice(0,1000)},502);
   let items;try{items=JSON.parse(raw)}catch{return json({error:"Apify returned invalid JSON."},502)}

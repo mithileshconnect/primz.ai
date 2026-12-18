@@ -8,6 +8,8 @@ let user=null, hls=null, objectUrl=null, sourceName='', sourceFile=null, sourceS
 const app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=s=>{s=Math.max(0,Math.floor(Number(s)||0));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const DEBUG_YOUTUBE_URL='https://www.youtube.com/watch?v=ZIPCptw_Otg';
+const DEBUG_TRANSCRIPT_CACHE_KEY='primz_debug_transcript_ZIPCptw_Otg_v1';
 function notice(t,type=''){const n=$('#notice');if(n){n.textContent=t;n.dataset.type=type}}
 function auth(mode='signup',error=''){
  app.innerHTML='<main class="auth"><a class="brand">p<span>.</span> primz</a><div class="auth-grid"><section><div class="eyebrow">AI CLIP STUDIO</div><h1>Long video.<br><em>Best moments.</em><br>Ready to post.</h1><p>Let AI find the hooks, stories and highlights hiding in your long-form content.</p><div class="pills"><span>✦ AI moment detection</span><span>▣ Auto captions</span><span>↗ Vertical clips</span></div></section><form id="auth"><div class="eyebrow">YOUR CREATOR WORKSPACE</div><h2>'+(mode==='signup'?'Create your account':'Welcome back')+'</h2><p>Sign in to start finding your best moments.</p><label>Email<input name="email" type="email" required placeholder="you@example.com"></label><label>Password<input name="password" type="password" minlength="6" required placeholder="At least 6 characters"></label><div class="error">'+esc(error)+'</div><button class="primary wide">'+(mode==='signup'?'Create account':'Sign in')+' ↗</button><div class="switch">'+(mode==='signup'?'Already have an account?':'New to Primz?')+' <button type="button" id="toggle">'+(mode==='signup'?'Sign in':'Create account')+'</button></div></form></div></main>';
@@ -24,7 +26,7 @@ function studio(){
  $('#drop').ondragleave=()=>$('#drop').classList.remove('drag');
  $('#drop').ondrop=e=>{e.preventDefault();$('#drop').classList.remove('drag');useFile(e.dataTransfer.files?.[0])};
  document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));$('#upload').hidden=b.dataset.tab!=='upload';$('#url').hidden=b.dataset.tab!=='url'});
- $('#load').onclick=loadUrl;$('#urlinput').onkeydown=e=>{if(e.key==='Enter')loadUrl()};$('#twitch-connect').onclick=connectTwitch;updateTwitchStatus();
+ $('#urlinput').value=DEBUG_YOUTUBE_URL;$('#load').textContent='Load test video';$('#load').onclick=()=>loadYoutube(DEBUG_YOUTUBE_URL);$('#urlinput').onkeydown=e=>{if(e.key==='Enter')loadYoutube(DEBUG_YOUTUBE_URL)};$('#twitch-connect').onclick=connectTwitch;updateTwitchStatus();
  v.onloadedmetadata=()=>{duration=Number.isFinite(v.duration)?v.duration:0;$('#duration').textContent=time(duration);$('#status').textContent=duration?'Ready for AI analysis':'Unknown duration';$('#empty').hidden=true;$('#analyse').disabled=!(duration>0&&duration<=1800);notice(duration>1800?'Direct uploads and media URLs currently support up to 30 minutes.':'Video ready. Let AI find the strongest moments.',duration>1800?'warning':'')};
  v.onerror=()=>notice('Could not load this source. Check the URL, format and CORS permissions.','error');
  $('#analyse').onclick=analyse;
@@ -38,16 +40,27 @@ function reset(){cleanup();const v=$('#video');if(v){v.hidden=false;v.pause();v.
 function useFile(f){if(!f)return;reset();sourceFile=f;objectUrl=URL.createObjectURL(f);sourceName=f.name;const v=$('#video');v.removeAttribute('crossorigin');v.src=objectUrl;v.load();$('#source').textContent=f.name;$('#empty').hidden=false;$('#status').textContent='Loading file…';$('#results').className='empty';$('#results').innerHTML='<b>✦</b><strong>Your clips will appear here</strong><span>Run AI moment detection when the video is ready.</span>';$('#count').textContent='0 CLIPS'}
 async function loadUrl(){const u=$('#urlinput').value.trim();let parsed;try{parsed=new URL(u);if(!['http:','https:'].includes(parsed.protocol))throw 0}catch{return notice('Enter a valid http(s) video or media URL.','error')}const host=parsed.hostname.toLowerCase(),isTwitch=['clips.twitch.tv','www.twitch.tv','twitch.tv'].includes(host),isYoutube=['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(host);if(isTwitch){const parts=parsed.pathname.split('/').filter(Boolean);if(host!=='clips.twitch.tv'&&!parts.includes('clip'))return notice('Paste a Twitch clip link, not a channel or VOD page.','error');if(!twitchToken)return notice('Connect your Twitch account first.','warning');return loadTwitchClip(u)}if(isYoutube)return loadYoutube(u);reset();sourceName=u;const v=$('#video');v.crossOrigin='anonymous';$('#source').textContent=u;$('#empty').hidden=false;$('#status').textContent='Loading source…';if(parsed.pathname.toLowerCase().endsWith('.m3u8')&&Hls.isSupported()){hls=new Hls();hls.on(Hls.Events.ERROR,(_e,d)=>{if(d.fatal)notice('This HLS source cannot be loaded. It may block browser access.','error')});hls.loadSource(u);hls.attachMedia(v)}else v.src=u;v.load()}
 async function loadYoutube(url){
- reset();youtubeUrl=url;sourceName=url;$('#source').textContent='YOUTUBE VIDEO';$('#video').hidden=true;document.querySelectorAll('.ratio').forEach(b=>b.disabled=true);$('#empty').hidden=false;$('#empty').innerHTML='<b>▶</b><strong>YouTube source connected</strong><span>Primz will use timestamped captions and cloud MP4 clipping.</span>';$('#status').textContent='Extracting subtitles…';$('#analyse').disabled=true;notice('Extracting English subtitles with Apify…');
+ url=DEBUG_YOUTUBE_URL;
+ reset();youtubeUrl=url;sourceName=url;$('#source').textContent='YOUTUBE TEST VIDEO';$('#video').hidden=true;document.querySelectorAll('.ratio').forEach(b=>b.disabled=true);$('#empty').hidden=false;$('#empty').innerHTML='<b>▶</b><strong>YouTube test source connected</strong><span>Temporary Groq debugging mode · reusing the saved Apify transcript.</span>';$('#analyse').disabled=true;
  try{
-  const {data}=await supabase.auth.getSession();if(!data.session?.access_token)throw Error('Sign in again to continue.');
-  const r=await fetch('/api/apify',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({kind:'transcript',url})});
-  const d=await r.json();if(!r.ok)throw Error(d.error||'Could not extract YouTube subtitles.');
-  youtubeTranscript=d.transcript||'';duration=Number(d.durationSeconds)||0;
-  if(!youtubeTranscript)throw Error('No timestamped subtitles were returned.');
-  $('#duration').textContent=time(duration);$('#status').textContent=duration?'YouTube transcript ready':'Transcript ready · duration unavailable';$('#analyse').disabled=!(duration>0&&duration<=21600);
-  notice('Subtitles ready. Run AI moment detection.','success');
- }catch(e){youtubeTranscript='';$('#status').textContent='Transcript extraction failed';notice(e.message,'error')}
+  let cached=null;try{cached=JSON.parse(localStorage.getItem(DEBUG_TRANSCRIPT_CACHE_KEY)||'null')}catch{}
+  if(cached?.transcript&&Number(cached.durationSeconds)>0){
+   youtubeTranscript=cached.transcript;duration=Number(cached.durationSeconds);
+   $('#status').textContent='Using saved Apify transcript';notice('Cached Apify transcript loaded. Apify was not called.','success');
+  }else{
+   notice('First test only: extracting subtitles with Apify…');
+   const {data}=await supabase.auth.getSession();if(!data.session?.access_token)throw Error('Sign in again to continue.');
+   const r=await fetch('/api/apify',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({kind:'transcript',url})});
+   const d=await r.json();if(!r.ok)throw Error(d.error||'Could not extract YouTube subtitles.');
+   youtubeTranscript=d.transcript||'';duration=Number(d.durationSeconds)||0;
+   if(!youtubeTranscript)throw Error('No timestamped subtitles were returned.');
+   try{localStorage.setItem(DEBUG_TRANSCRIPT_CACHE_KEY,JSON.stringify({url,transcript:youtubeTranscript,durationSeconds:duration,savedAt:new Date().toISOString()}))}
+   catch(storageError){console.warn('Could not persist the Apify transcript cache:',storageError)}
+   $('#status').textContent='Apify transcript saved for reuse';notice('Apify ran once. Transcript saved in this browser for future Groq tests.','success');
+  }
+  if(!youtubeTranscript)throw Error('No timestamped subtitles were available.');
+  $('#duration').textContent=time(duration);$('#analyse').disabled=!(duration>0&&duration<=21600);
+ }catch(e){youtubeTranscript='';$('#status').textContent='Transcript unavailable';notice(e.message,'error')}
 }
 async function loadTwitchClip(url){reset();sourceName=url;$('#source').textContent='TWITCH CLIP';$('#empty').hidden=false;$('#status').textContent='Importing authorised clip…';notice('Requesting a temporary Twitch clip download…');try{let response=await fetch('/api/twitch-clip?url='+encodeURIComponent(url),{headers:{Authorization:'Bearer '+twitchToken}});if(response.status===401&&twitchRefreshToken){await refreshTwitchToken();response=await fetch('/api/twitch-clip?url='+encodeURIComponent(url),{headers:{Authorization:'Bearer '+twitchToken}})}if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Twitch import failed.')}const blob=await response.blob();if(!blob.size)throw Error('Twitch returned an empty clip.');objectUrl=URL.createObjectURL(blob);sourceFile=new File([blob],'twitch-clip.mp4',{type:blob.type||'video/mp4'});const v=$('#video');v.removeAttribute('crossorigin');v.src=objectUrl;v.load();notice('Twitch clip imported. Primz can now analyse it.','success')}catch(e){notice(e.message,'error');$('#status').textContent='Import failed'}}
 let twitchToken=sessionStorage.getItem('primz_twitch_access')||'',twitchRefreshToken=sessionStorage.getItem('primz_twitch_refresh')||'';

@@ -2,6 +2,10 @@ const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:
 const CHUNK_SECONDS=30*60;
 const MAX_DURATION=6*60*60;
 const MAX_TRANSCRIPT_CHARS=8_000_000;
+const MAX_BATCH_CHARS=6500;
+const MAX_BATCH_SECONDS=7.5*60;
+const MIN_GROQ_INTERVAL_MS=20_000;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 function parseSrt(srt,duration){
  const blocks=srt.replace(/\r/g,"").split(/\n\s*\n/).map(block=>block.trim()).filter(Boolean);
@@ -16,10 +20,21 @@ function parseSrt(srt,duration){
  return segments;
 }
 function makePrompt(){
- return 'You are Primz, an expert short-form video editor. From ONLY this 30-minute section of a longer video, select up to 4 compelling, self-contained moments. Prioritize strong hooks, surprising claims, useful advice, humour, emotional turns, stories and debate. Avoid intros, dead air, repeated points and contextless fragments. Use only supplied absolute video timestamps. Each clip must be 15 to 60 seconds and must stay entirely inside this section. Do not invent dialogue. Return JSON only: {"clips":[{"start":123.4,"end":158.2,"title":"Short title","hook":"Why the opening grabs attention","reason":"Why this moment works","score":92}]}. Scores 1-100.';
+ return 'You are Primz, an expert short-form video editor. From ONLY this short transcript section of a longer video, select up to 2 compelling, self-contained moments. Prioritize strong hooks, surprising claims, useful advice, humour, emotional turns, stories and debate. Avoid intros, dead air, repeated points and contextless fragments. Use only supplied absolute video timestamps. Each clip must be 15 to 60 seconds and must stay entirely inside the supplied section. Do not invent dialogue. Return JSON only: {"clips":[{"start":123.4,"end":158.2,"title":"Short title","hook":"Why the opening grabs attention","reason":"Why this moment works","score":92}]}. Scores 1-100.';
+}
+function splitIntoBatches(chunk){
+ const batches=[];let current=[],chars=0,batchStart=chunk.start;
+ for(const segment of chunk.segments){
+  const length=segment.text.length+40;
+  const exceeds=current.length&&(chars+length>MAX_BATCH_CHARS||segment.end-batchStart>MAX_BATCH_SECONDS);
+  if(exceeds){batches.push({start:batchStart,end:current[current.length-1].end,segments:current});current=[];chars=0;batchStart=segment.start;}
+  current.push(segment);chars+=length;
+ }
+ if(current.length)batches.push({start:batchStart,end:Math.min(chunk.end,current[current.length-1].end),segments:current});
+ return batches;
 }
 async function requestGroq(apiKey,model,chunk,duration){
- const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:.2,max_tokens:1200,response_format:{type:"json_object"},messages:[{role:"system",content:makePrompt()},{role:"user",content:"Full video duration: "+duration+" seconds. Analyse section "+chunk.start+" to "+chunk.end+" seconds. All timestamps below are absolute timestamps from the original video:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
+ const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:.2,max_tokens:700,response_format:{type:"json_object"},messages:[{role:"system",content:makePrompt()},{role:"user",content:"Full video duration: "+duration+" seconds. Analyse section "+chunk.start+" to "+chunk.end+" seconds. All timestamps below are absolute timestamps from the original video:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){const error=new Error(data.error?.message||"Groq request failed ("+response.status+").");error.status=response.status;throw error}
  let parsed;try{parsed=JSON.parse(data.choices?.[0]?.message?.content||"{}")}catch{throw new Error("Groq returned invalid JSON for a transcript section.")}
@@ -46,18 +61,30 @@ export async function onRequestPost({request,env}){
   }
   if(!chunks.length)return json({error:"No subtitle sections could be created from this transcript."},422);
   const model=env.GROQ_TEXT_MODEL||"openai/gpt-oss-120b",candidates=[];
-  for(const chunk of chunks){
+  const work=chunks.map(chunk=>({chunk,batches:splitIntoBatches(chunk)}));
+  const totalBatches=work.reduce((n,x)=>n+x.batches.length,0);
+  let completed=0,lastRequestAt=0;
+  for(const {chunk,batches} of work){
+   // Keep key rotation at the original 30-minute chunk level.
    const primary=chunk.index%keys.length;
-   try{
-    const found=await requestGroq(keys[primary],model,chunk,duration);
-    candidates.push(...found.map(c=>({...c,_chunkStart:chunk.start,_chunkEnd:chunk.end})));
-   }catch(error){
-    const retryable=error.status===429||error.status>=500;
-    if(keys.length<2||!retryable)throw new Error("AI analysis failed for section "+(chunk.index+1)+" of "+chunks.length+": "+error.message);
+   for(let batchIndex=0;batchIndex<batches.length;batchIndex++){
+    const batch=batches[batchIndex];
+    const elapsed=Date.now()-lastRequestAt;
+    if(lastRequestAt&&elapsed<MIN_GROQ_INTERVAL_MS)await sleep(MIN_GROQ_INTERVAL_MS-elapsed);
     try{
-     const found=await requestGroq(keys[(primary+1)%keys.length],model,chunk,duration);
-     candidates.push(...found.map(c=>({...c,_chunkStart:chunk.start,_chunkEnd:chunk.end})));
-    }catch(retryError){throw new Error("Both Groq keys failed for section "+(chunk.index+1)+" of "+chunks.length+": "+retryError.message)}
+     const found=await requestGroq(keys[primary],model,batch,duration);
+     candidates.push(...found.map(c=>({...c,_chunkStart:batch.start,_chunkEnd:batch.end})));
+    }catch(error){
+     const retryable=error.status===429||error.status>=500;
+     if(keys.length<2||!retryable)throw new Error("AI analysis failed for 30-minute section "+(chunk.index+1)+" of "+chunks.length+", batch "+(batchIndex+1)+" of "+batches.length+": "+error.message);
+     try{
+      const retryElapsed=Date.now()-lastRequestAt;
+      if(lastRequestAt&&retryElapsed<MIN_GROQ_INTERVAL_MS)await sleep(MIN_GROQ_INTERVAL_MS-retryElapsed);
+      const found=await requestGroq(keys[(primary+1)%keys.length],model,batch,duration);
+      candidates.push(...found.map(c=>({...c,_chunkStart:batch.start,_chunkEnd:batch.end})));
+     }catch(retryError){throw new Error("Both Groq keys failed for section "+(chunk.index+1)+", batch "+(batchIndex+1)+": "+retryError.message)}
+    }
+    lastRequestAt=Date.now();completed++;
    }
   }
   const clips=candidates.map(c=>{
@@ -74,6 +101,6 @@ export async function onRequestPost({request,env}){
    if(selected.length>=12)break;
   }
   selected.sort((a,b)=>a.start-b.start);
-  return json({clips:selected,language:"en",chunksProcessed:chunks.length,chunkDurationSeconds:CHUNK_SECONDS});
+  return json({clips:selected,language:"en",chunksProcessed:chunks.length,batchesProcessed:completed,chunkDurationSeconds:CHUNK_SECONDS,batchMaxChars:MAX_BATCH_CHARS});
  }catch(e){return json({error:e?.message||"Transcript analysis failed."},500)}
 }

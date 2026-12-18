@@ -11,26 +11,27 @@ function splitIntoBatches(segments,start,end){
  if(current.length)batches.push({start:batchStart,end:Math.min(end,current.at(-1).end),segments:current});return batches;
 }
 function makePrompt(){return [
-"You are a ruthless senior short-form editor selecting only moments that would make a stranger stop scrolling. Quality is far more important than quantity. Most transcript sections should produce NONE.",
-"Find at most 2 exceptional standalone clips in this batch. Do not fill a quota. A clip must have a clear mini-story or moment: setup/context, an interesting escalation or turn, and a payoff/reaction/punchline/reveal. The viewer should understand why the moment matters without seeing the rest of the stream.",
-"Prioritise genuinely funny exchanges with a punchline or strong reaction; unexpected or outrageous moments; heated but understandable debate; surprising reveals; impressive skill or meaningful failure; strong opinions with a memorable point; emotional reactions; and chat interactions that build to a payoff. For gaming/streamer footage, prioritise authentic reactions, escalating chaos, funny fails, impressive plays, and exchanges where streamer and chat build to a payoff.",
-"Reject ordinary conversation, routine gameplay narration, reading usernames/donations, greetings, filler, repeated jokes, random trivia with no payoff, vague topics, incomplete thoughts, context-dependent references, and moments that are only mildly interesting. An unusual topic is NOT enough. Do not mistake loudness, profanity, or high energy for entertainment.",
-"Be faithful to the transcript. Never invent a reaction, visual event, punchline, or context not supported by the words. If the transcript alone does not establish a compelling moment, reject it rather than guessing what the video shows.",
-"Score strictly: immediate hook 0-20; satisfying payoff/punchline/reveal 0-25; understandable without prior context 0-20; genuine humour/emotion/surprise/tension/skill 0-20; tight pacing and clean in/out points 0-15. Ordinary conversation should score below 70. A strong topic without a payoff should score below 75.",
-"Only return clips scoring 80 or higher. Prefer 15-45 seconds; use up to 60 seconds only when every part is necessary for setup and payoff. Start as late as possible without losing context and end immediately after the payoff. Never cut off a sentence, joke, or reaction. Avoid overlaps and duplicate angles.",
-"Titles must be short, specific, curiosity-driven descriptions of what actually happens, not generic topic labels. Do not exaggerate.",
-"Output ONLY one candidate per line in this exact format: CLIP|start_seconds|end_seconds|score_1_to_100|short_title. Return at most 2 lines. No numbering, markdown, JSON, explanations, or extra text. If no exceptional moment exists, output exactly: NONE."
-].join(" ");}function parseClip(raw){
+"You are Primz's first-pass short-form moment detector. Scan this transcript section and identify at most TWO moments that genuinely deserve to become social clips. Returning NONE is normal and preferable to weak picks.",
+"Find moments, not merely interesting topics. A candidate needs a concrete event or complete thought: a setup followed by a turn, punchline, reveal, useful conclusion, or clear reaction. A stranger should understand why the moment is interesting without knowing the rest of the stream.",
+"Eligible moment types include: a genuinely funny exchange with a punchline; a surprising or unusually relatable reaction; a complete short story with a satisfying ending; a strong and specific opinion with a clear reason; a lively disagreement that reaches a point; an unexpected reveal; a memorable failure or win only when the transcript itself explains it; or a concise, unusually useful insight.",
+"Reject routine conversation, greetings, stream housekeeping, reading names or donations, repeated jokes, filler, rambling, vague topics, incomplete thoughts, context-dependent references, ordinary gameplay narration, and anything that is only interesting because the subject is unusual. Loudness, profanity, or energy alone is not a highlight.",
+"Use only evidence in the transcript. Never invent gameplay, facial expressions, visual events, laughter, chat reactions, or a punchline. Transcript-only evidence cannot prove a silent visual highlight, so do not guess.",
+"Choose tight clip boundaries: include only the setup needed to understand the moment, the full turn/payoff, and a brief beat after it. Prefer 15-45 seconds; allow 12-60 seconds only when the full moment needs it. Do not cut off a sentence or payoff.",
+"Give a preliminary score from 1-100 using hook, payoff, standalone clarity, emotional/funny/insight value, and pacing. This is only a first-pass estimate; be conservative. Return candidates only when the moment appears to score at least 72.",
+"Titles must describe the actual moment, not just its topic. Keep titles specific and short. Add a concise reason identifying the exact payoff or memorable element.",
+"Output ONLY one candidate per line in this exact format: CLIP|start_seconds|end_seconds|preliminary_score|category|short_title|why_it_is_a_clip. Category must be one of FUNNY, REACTION, STORY, HOT_TAKE, DEBATE, INSIGHT, GAMEPLAY, OTHER. Use absolute timestamps from the original video. No pipe characters inside fields. Return at most 2 lines. No markdown or explanations. If no good candidates exist, output exactly: NONE."
+].join(" ");}
+
+function parseClip(raw){
  if(!raw||raw.trim().toUpperCase()==="NONE")return [];
- const cleaned=raw.replace(/[\\u200B-\\u200D\\uFEFF]/g,"").replace(/[｜¦]/g,"|");
- const lines=cleaned.split(/\\r?\\n/).map(x=>x.trim().replace(/^\x60+|\x60+$/g,"").replace(/^["\']|["\']$/g,"")).filter(x=>/^CLIP\\s*\\|/i.test(x));
- if(!lines.length)throw new Error("Groq returned no readable clip lines. Preview: "+raw.slice(0,180));
+ const cleaned=raw.replace(/[\u200B-\u200D\uFEFF]/g,"").replace(/[｜¦]/g,"|");
+ const lines=cleaned.split(/\r?\n/).map(x=>x.trim().replace(/^[\x60]+|[\x60]+$/g,"").replace(/^["']|["']$/g,"")).filter(x=>/^CLIP\s*\|/i.test(x));
  const clips=[];
- for(const line of lines.slice(0,5)){
-  const fields=line.split("|").map(x=>x.trim()),start=Number(fields[1]),end=Number(fields[2]),score=Number(fields[3]),title=fields.slice(4).join("|").trim();
-  if(fields.length<5||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||!title)continue;
-  if(end<=start||end-start<12||end-start>60||score<80)continue;
-  clips.push({start,end,score,title,hook:"",reason:""});
+ for(const line of lines.slice(0,2)){
+  const fields=line.split("|").map(x=>x.trim()),start=Number(fields[1]),end=Number(fields[2]),score=Number(fields[3]),category=String(fields[4]||"OTHER").toUpperCase(),title=String(fields[5]||"").slice(0,90),reason=fields.slice(6).join("|").trim().slice(0,180);
+  if(fields.length<7||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||!title||!reason)continue;
+  if(end<=start||end-start<12||end-start>60||score<72)continue;
+  clips.push({start,end,score,title,category,hook:reason,reason});
  }
  return clips;
 }
@@ -38,6 +39,74 @@ async function requestGroq(apiKey,model,batch,duration){
  const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_completion_tokens:512,reasoning_effort:"low",include_reasoning:false,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+batch.start+" to "+batch.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+batch.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
  const data=await response.json().catch(()=>({}));if(!response.ok){const e=new Error(data.error?.message||"Groq request failed ("+response.status+").");e.status=response.status;e.retryAfter=Number(response.headers.get("retry-after"))||0;throw e}
  const raw=String(data.choices?.[0]?.message?.content||"").trim();if(data.choices?.[0]?.finish_reason==="length")throw new Error("Groq cut off its response. The current batch can be retried.");return parseClip(raw);
+}
+
+function overlapRatio(a,b){const overlap=Math.max(0,Math.min(a.end,b.end)-Math.max(a.start,b.start));return overlap/Math.max(1,Math.min(a.end-a.start,b.end-b.start))}
+function buildShortlist(candidates,batches,duration){
+ const groups=new Map();
+ for(const raw of candidates){
+  let start=Number(raw.start)||0,end=Number(raw.end)||0,section=Number(raw._chunkStart);
+  if(!Number.isFinite(section))section=Math.floor(start/CHUNK_SECONDS)*CHUNK_SECONDS;
+  if(section>0&&start<section&&end<=CHUNK_SECONDS+65){start+=section;end+=section}
+  start=Math.max(section,start);end=Math.min(duration,section+CHUNK_SECONDS,end);
+  if(end<=start||end-start<12||end-start>60)continue;
+  const c={...raw,start,end,_chunkStart:section,_chunkEnd:Math.min(duration,section+CHUNK_SECONDS)};
+  if(!groups.has(section))groups.set(section,[]);
+  groups.get(section).push(c);
+ }
+ const chosen=[];
+ for(const group of groups.values()){
+  group.sort((a,b)=>(Number(b.score)||0)-(Number(a.score)||0));
+  const local=[];
+  for(const c of group){
+   if(local.every(x=>overlapRatio(x,c)<0.3&&Math.abs(x.start-c.start)>25))local.push(c);
+   if(local.length>=2)break;
+  }
+  chosen.push(...local);
+ }
+ const segments=(batches||[]).flatMap(b=>Array.isArray(b.segments)?b.segments:[]).sort((a,b)=>a.start-b.start);
+ return chosen.sort((a,b)=>a.start-b.start).slice(0,24).map((c,i)=>{
+  const contextStart=Math.max(c._chunkStart,c.start-20),contextEnd=Math.min(c._chunkEnd,c.end+15);
+  const nearby=segments.filter(s=>s.end>=contextStart&&s.start<=contextEnd);
+  const context=nearby.map(s=>"["+s.start+"-"+s.end+"] "+String(s.text||"").slice(0,300)).join("\n").slice(0,1700);
+  return {...c,id:i+1,contextStart,contextEnd,context:context||"(No nearby transcript lines available.)"};
+ });
+}
+async function requestRankingGroq(apiKey,model,shortlist,duration){
+ const prompt=[
+  "You are Primz's chief short-form editor. A first-pass model found these candidate moments. Your job is to reject weak candidates and select only the strongest clips from the ENTIRE stream.",
+  "Do not trust the first-pass score or title. Independently inspect the candidate's actual transcript window and nearby context. The nearby context may explain a reference, but the final clip itself must contain the hook and payoff.",
+  "Keep only moments a stranger would genuinely watch and share: a real punchline or funny exchange, a memorable reaction, a complete story, a specific hot take with a point, a debate that reaches a satisfying turn, an unexpected reveal, or a concise valuable insight. It must feel like a moment, not a random sentence or topic.",
+  "Reject filler, casual chat, weak jokes, slow setup, unfinished ideas, repetitive points, unsupported claims of a visual event, and clips where the interesting part happens outside the proposed cut. Never infer a kill, win, facial expression, laugh, chat spike, or other visual event from text alone.",
+  "Score each candidate strictly: hook 0-20, payoff 0-25, standalone clarity 0-20, humour/emotion/surprise/insight 0-20, pacing and clean boundaries 0-15. Keep only scores of 80 or higher. If only one or two are good, return only those. Returning NONE is better than padding the list.",
+  "You may tighten the start/end using the supplied transcript context, but keep the cut within the candidate's context_start and context_end, preserve the complete thought/payoff, and keep duration between 12 and 60 seconds. Use absolute timestamps.",
+  "Choose no more than 8 clips for the full stream. Avoid duplicate moments and overlapping clips. Write a specific, truthful title and a one-sentence reason that names the actual hook/payoff.",
+  "Output ONLY lines in this exact format: KEEP|candidate_id|start_seconds|end_seconds|final_score|short_title|reason. At most 8 lines. No markdown, JSON, numbering, or explanation. If none qualify, output exactly NONE."
+ ].join(" ");
+ const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_completion_tokens:1400,reasoning_effort:"low",include_reasoning:false,messages:[{role:"system",content:prompt},{role:"user",content:"Full video duration: "+duration+" seconds. Evaluate these candidates globally:\n"+shortlist.map(c=>"CANDIDATE "+c.id+" | window "+c.start+"-"+c.end+" | context bounds "+c.contextStart+"-"+c.contextEnd+" | first-pass score "+c.score+" | type "+(c.category||"OTHER")+" | title "+c.title+" | first-pass reason "+(c.reason||"")+"\nTRANSCRIPT CONTEXT:\n"+c.context).join("\n\n---\n\n")}]})});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok){const e=new Error(data.error?.message||"Global clip ranking failed ("+response.status+").");e.status=response.status;e.retryAfter=Number(response.headers.get("retry-after"))||0;throw e}
+ const raw=String(data.choices?.[0]?.message?.content||"").trim();
+ if(data.choices?.[0]?.finish_reason==="length")throw new Error("Global clip ranking response was cut off. Retry the ranking step.");
+ return parseRankedClips(raw,shortlist,duration);
+}
+function parseRankedClips(raw,shortlist,duration){
+ if(!raw||raw.trim().toUpperCase()==="NONE")return [];
+ const byId=new Map(shortlist.map(c=>[Number(c.id),c])),lines=raw.replace(/[\u200B-\u200D\uFEFF]/g,"").replace(/[｜¦]/g,"|").split(/\r?\n/).map(x=>x.trim().replace(/^[\x60]+|[\x60]+$/g,"")).filter(x=>/^KEEP\s*\|/i.test(x));
+ const ranked=[];
+ for(const line of lines.slice(0,8)){
+  const f=line.split("|").map(x=>x.trim()),id=Number(f[1]),c=byId.get(id),start=Number(f[2]),end=Number(f[3]),score=Number(f[4]),title=String(f[5]||"").slice(0,90),reason=f.slice(6).join("|").trim().slice(0,180);
+  if(!c||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||score<80||!title||!reason)continue;
+  if(start<c.contextStart||end>c.contextEnd||end<=start||end-start<12||end-start>60)continue;
+  ranked.push({...c,start:Number(start.toFixed(2)),end:Number(end.toFixed(2)),score:Math.round(score),title,hook:reason,reason});
+ }
+ ranked.sort((a,b)=>b.score-a.score);
+ const selected=[];
+ for(const c of ranked){
+  if(selected.every(x=>overlapRatio(x,c)<0.25&&Math.abs(x.start-c.start)>35))selected.push(c);
+  if(selected.length>=8)break;
+ }
+ return selected;
 }
 async function authenticate(request,env){
  const auth=request.headers.get("Authorization")||"",token=auth.startsWith("Bearer ")?auth.slice(7):"",url=env.SUPABASE_URL,anon=env.SUPABASE_ANON_KEY||env.VITE_SUPABASE_ANON_KEY;
@@ -70,16 +139,33 @@ export async function onRequestPost({request,env}){
   if(body.action==="status")return json({jobId:job.id,status:job.status,completed:job.completed_batches,total:job.total_batches,previewClips:finalClips(job.candidates||[],job.duration_seconds),error:job.error||null});
   if(job.status==="completed")return json({status:"completed",completed:job.completed_batches,total:job.total_batches,clips:finalClips(job.candidates||[],job.duration_seconds)});
   if(job.status==="failed")return json({error:job.error||"This analysis failed. Start again."},409);
-  const index=Number(job.completed_batches)||0,batches=job.batches||[];if(index>=batches.length){const clips=finalClips(job.candidates||[],job.duration_seconds);await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+job.id,"PATCH",{status:"completed"});return json({status:"completed",completed:index,total:batches.length,clips})}
+  const batches=job.batches||[],index=Number(job.completed_batches)||0,model=env.GROQ_TEXT_MODEL||"openai/gpt-oss-120b";
+  if(job.status==="ranking"||index>=batches.length){
+   if(job.status!=="ranking")await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+job.id,"PATCH",{status:"ranking"});
+   const last=job.last_request_at?Date.parse(job.last_request_at):0,wait=Math.max(0,MIN_GROQ_INTERVAL_MS-(Date.now()-last));
+   if(wait>0)return json({waiting:true,retryAfterMs:wait,stage:"ranking",completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);
+   const shortlist=buildShortlist(job.candidates||[],batches,job.duration_seconds);
+   let ranked=[];
+   if(shortlist.length){
+    try{ranked=await requestRankingGroq(keys[0],model,shortlist,job.duration_seconds)}
+    catch(e){
+     if(keys.length>1){try{ranked=await requestRankingGroq(keys[1],model,shortlist,job.duration_seconds)}catch(retry){if(retry.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,retry.retryAfter*1000),stage:"ranking",completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);throw retry}}
+     else if(e.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,e.retryAfter*1000),stage:"ranking",completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);
+     else throw e;
+    }
+   }
+   await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+job.id,"PATCH",{status:"completed",candidates:ranked,last_request_at:new Date().toISOString(),error:null});
+   return json({status:"completed",completed:index,total:batches.length,clips:finalClips(ranked,job.duration_seconds)});
+  }
   const last=job.last_request_at?Date.parse(job.last_request_at):0,wait=Math.max(0,MIN_GROQ_INTERVAL_MS-(Date.now()-last));if(wait>0)return json({waiting:true,retryAfterMs:wait,completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);
-  const batch=batches[index],model=env.GROQ_TEXT_MODEL||"openai/gpt-oss-120b";let found;
+  const batch=batches[index];let found;
   try{found=await requestGroq(keys[batch.keyIndex%keys.length],model,batch,job.duration_seconds)}catch(e){
    if((e.status===429||e.status>=500)&&keys.length>1){try{found=await requestGroq(keys[(batch.keyIndex+1)%keys.length],model,batch,job.duration_seconds)}catch(retry){if(retry.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,retry.retryAfter*1000),completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);throw retry}}
    else if(e.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,e.retryAfter*1000),completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);
    else throw e;
   }
-  const candidates=[...(job.candidates||[]),...found.map(c=>({...c,_chunkStart:Math.floor(batch.start/CHUNK_SECONDS)*CHUNK_SECONDS,_chunkEnd:Math.min(job.duration_seconds,(Math.floor(batch.start/CHUNK_SECONDS)+1)*CHUNK_SECONDS)}))],completed=index+1,status=completed>=batches.length?"completed":"processing",clips=status==="completed"?finalClips(candidates,job.duration_seconds):undefined;
+  const candidates=[...(job.candidates||[]),...found.map(c=>({...c,_chunkStart:Math.floor(batch.start/CHUNK_SECONDS)*CHUNK_SECONDS,_chunkEnd:Math.min(job.duration_seconds,(Math.floor(batch.start/CHUNK_SECONDS)+1)*CHUNK_SECONDS)}))],completed=index+1,status=completed>=batches.length?"ranking":"processing";
   await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+job.id,"PATCH",{candidates,completed_batches:completed,last_request_at:new Date().toISOString(),status,error:null});
-  return json({status,completed,total:batches.length,previewClips:finalClips(candidates,job.duration_seconds),clips});
+  return json({status,completed,total:batches.length,previewClips:finalClips(candidates,job.duration_seconds)});
  }catch(e){return json({error:e?.message||"Transcript analysis failed."},e?.status||500)}
 }

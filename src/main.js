@@ -95,7 +95,61 @@ async function saveHistory(foundClips){
   if(saved.error)throw saved.error;
  }catch(e){console.warn('Primz history was not saved:',e.message);notice('Clips found. To enable saved history, run supabase/schema.sql in your Primz Supabase project.','warning')}
 }
-async function analyse(){if(busy)return;if(!sourceName||!duration||duration>(youtubeUrl?21600:1800))return notice(youtubeUrl?'Load a YouTube VOD up to 6 hours long first.':'Direct uploads and media URLs currently support up to 30 minutes.','warning');if(youtubeUrl&&!youtubeTranscript)return notice('Load a YouTube video with available subtitles first.','warning');if(!supabase)return notice('Authentication is not configured.','error');busy=true;$('#analyse').disabled=true;$('#analyse').textContent='Analysing…';$('#count').textContent='WORKING';$('#results').className='empty';$('#results').innerHTML='<div class="spinner"></div><strong>Finding the good bits…</strong><span>Capturing audio and asking AI to identify standout moments.</span>';try{const {data}=await supabase.auth.getSession();if(!data.session?.access_token)throw Error('Session expired. Sign in again.');let r;if(youtubeUrl){progress('Groq is analysing '+Math.ceil(duration/1800)+' sections of 30 minutes each…',10);r=await fetch('/api/analyze-transcript',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({duration,transcript:youtubeTranscript})})}else{try{await storeSource()}catch(storageError){notice('Cloud storage unavailable; continuing with local processing. '+storageError.message,'warning')}const audio=await captureAudio($('#video'));progress('Groq is analysing your video…',100);const fd=new FormData();fd.append('audio',audio,'primz-audio.webm');fd.append('duration',String(duration));r=await fetch('/api/analyze',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token},body:fd})}const result=await r.json();if(!r.ok)throw Error(result.error||'AI analysis failed.');progress('Combining and ranking moments…',100);clips=result.clips||[];if(!clips.length)throw Error('AI did not find enough clear moments. Try a video with more speech or activity.');await saveHistory(clips);showClips();choose(0);notice('Found '+clips.length+' potential clips.','success')}catch(e){$('#results').className='empty';$('#results').innerHTML='<b>!</b><strong>Could not find clips</strong><span>'+esc(e.message)+'</span>';$('#count').textContent='0 CLIPS';notice(e.message,'error')}finally{$('#video').pause();$('#progress').hidden=true;busy=false;$('#analyse').disabled=false;$('#analyse').textContent='✦ Find my clips'}}
+const DEBUG_ANALYSIS_JOB_KEY='primz_debug_analysis_job_ZIPCptw_Otg_v1';
+async function transcriptApi(token,payload){
+ const r=await fetch('/api/analyze-transcript',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'AI analysis failed.');return d;
+}
+async function runTranscriptAnalysis(token){
+ let saved=null;try{saved=JSON.parse(localStorage.getItem(DEBUG_ANALYSIS_JOB_KEY)||'null')}catch{}
+ let jobId=saved?.url===youtubeUrl&&saved?.duration===duration?saved.jobId:null;
+ if(jobId){
+  try{const state=await transcriptApi(token,{action:'status',jobId});if(state.status==='failed')jobId=null}
+  catch{jobId=null}
+ }
+ if(!jobId){
+  progress('Preparing timestamped transcript batches…',2);
+  const created=await transcriptApi(token,{action:'create',duration,transcript:youtubeTranscript});jobId=created.jobId;
+  localStorage.setItem(DEBUG_ANALYSIS_JOB_KEY,JSON.stringify({url:youtubeUrl,duration,jobId}));
+ }
+ let result=null,completed=0,total=0;
+ while(true){
+  result=await transcriptApi(token,{action:'step',jobId});
+  completed=Number(result.completed)||completed;total=Number(result.total)||total;
+  const pct=total?Math.min(99,completed/total*100):5;
+  if(result.waiting){
+   const wait=Math.max(1000,Number(result.retryAfterMs)||1000),until=Date.now()+wait;
+   while(Date.now()<until){const left=Math.ceil((until-Date.now())/1000);progress('Groq rate limit — next batch in '+left+'s · '+completed+'/'+total+' complete',pct);await new Promise(resolve=>setTimeout(resolve,Math.min(1000,until-Date.now())))}
+   continue;
+  }
+  progress('Groq analysed batch '+completed+' of '+total+'…',pct);
+  if(result.status==='completed'){localStorage.removeItem(DEBUG_ANALYSIS_JOB_KEY);return result.clips||[]}
+ }
+}
+async function analyse(){
+ if(busy)return;
+ if(!sourceName||!duration||duration>(youtubeUrl?21600:1800))return notice(youtubeUrl?'Load a YouTube VOD up to 6 hours long first.':'Direct uploads and media URLs currently support up to 30 minutes.','warning');
+ if(youtubeUrl&&!youtubeTranscript)return notice('Load a YouTube video with available subtitles first.','warning');
+ if(!supabase)return notice('Authentication is not configured.','error');
+ busy=true;$('#analyse').disabled=true;$('#analyse').textContent='Analysing…';$('#count').textContent='WORKING';$('#results').className='empty';
+ $('#results').innerHTML='<div class="spinner"></div><strong>Finding the good bits…</strong><span>Analysing small transcript batches. Progress is saved automatically, so you can resume if interrupted.</span>';
+ try{
+  const {data}=await supabase.auth.getSession();if(!data.session?.access_token)throw Error('Session expired. Sign in again.');
+  let found;
+  if(youtubeUrl){found=await runTranscriptAnalysis(data.session.access_token)}
+  else{
+   try{await storeSource()}catch(storageError){notice('Cloud storage unavailable; continuing with local processing. '+storageError.message,'warning')}
+   const audio=await captureAudio($('#video'));progress('Groq is analysing your video…',100);const fd=new FormData();fd.append('audio',audio,'primz-audio.webm');fd.append('duration',String(duration));
+   const r=await fetch('/api/analyze',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token},body:fd});const result=await r.json();if(!r.ok)throw Error(result.error||'AI analysis failed.');found=result.clips||[];
+  }
+  progress('Combining and ranking moments…',100);clips=found||[];
+  if(!clips.length)throw Error('AI did not find enough clear moments. Try a video with more speech or activity.');
+  await saveHistory(clips);showClips();choose(0);notice('Found '+clips.length+' potential clips.','success');
+ }catch(e){
+  $('#results').className='empty';$('#results').innerHTML='<b>!</b><strong>Could not finish analysis</strong><span>'+esc(e.message)+' If this was interrupted, click Find my clips again to resume from the last saved batch.</span>';
+  $('#count').textContent='ANALYSIS PAUSED';notice(e.message,'error');
+ }finally{$('#video').pause();busy=false;$('#analyse').disabled=false;$('#analyse').textContent='✦ Find my clips'}
+}
 function showClips(){$('#count').textContent=clips.length+' CLIPS';$('#results').className='cliplist';$('#results').innerHTML=clips.map((c,i)=>'<article class="clip '+(i===0?'active':'')+'" data-i="'+i+'"><button class="clipbtn"><b>'+String(i+1).padStart(2,'0')+'</b><span><strong>'+esc(c.title)+'</strong><small>'+esc(c.hook||c.reason||'AI-selected highlight')+'</small><small class="time">'+time(c.start)+' — '+time(c.end)+' · '+Math.round(c.end-c.start)+' sec</small></span></button><label>'+Math.round(c.score||80)+'<small>AI SCORE</small></label></article>').join('');document.querySelectorAll('.clipbtn').forEach(b=>b.onclick=()=>choose(Number(b.parentElement.dataset.i)))}
 async function choose(i){selected=clips[i];document.querySelectorAll('.clip').forEach((e,n)=>e.classList.toggle('active',n===i));$('#chosen').textContent=selected.title;$('#chosentime').textContent=time(selected.start)+' — '+time(selected.end);$('#captioninput').value=selected.title;$('#caption').textContent=selected.title;$('#export').disabled=false;$('#video').pause();if(!youtubeUrl)try{await seek($('#video'),selected.start)}catch(e){notice(e.message,'error')}}
 async function exportYoutubeClip(){

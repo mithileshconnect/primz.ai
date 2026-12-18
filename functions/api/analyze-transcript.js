@@ -61,7 +61,10 @@ export async function onRequestPost({request,env}){
    }
   }
   const clips=candidates.map(c=>{
-   const start=Math.max(c._chunkStart,0,Number(c.start)||0),end=Math.min(duration,c._chunkEnd,Number(c.end)||0);
+   let rawStart=Number(c.start)||0,rawEnd=Number(c.end)||0;
+   // Some models return section-relative timestamps despite the absolute-time instruction.
+   if(c._chunkStart>0&&rawStart<c._chunkStart&&rawEnd<=CHUNK_SECONDS+65){rawStart+=c._chunkStart;rawEnd+=c._chunkStart}
+   const start=Math.max(c._chunkStart,0,rawStart),end=Math.min(duration,c._chunkEnd,rawEnd);
    return{start:Number(start.toFixed(2)),end:Number(end.toFixed(2)),title:String(c.title||"Highlight").slice(0,90),hook:String(c.hook||"").slice(0,160),reason:String(c.reason||"").slice(0,180),score:Math.max(1,Math.min(100,Math.round(Number(c.score)||75)))};
   }).filter(c=>c.end>c.start&&c.end-c.start>=12&&c.end-c.start<=65)
    .sort((a,b)=>b.score-a.score);

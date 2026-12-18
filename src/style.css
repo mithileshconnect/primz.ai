@@ -34,7 +34,7 @@ header>div{display:flex;align-items:center;gap:16px}
 .hero{margin-bottom:30px}
 .hero h1{font-size:clamp(42px,5vw,58px);letter-spacing:-3.5px;margin:10px 0 5px;line-height:1.02}
 .hero p{margin:0;font-size:14px}
-.layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(270px,.75fr);gap:18px;align-items:start}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}.source-panel,.clips-panel{min-width:0}.export-panel{grid-column:1/-1}.export-panel .how{border-top:1px solid #ededed;padding-top:16px;margin-top:5px}
 .left,aside{display:grid;gap:18px}
 .step{display:flex;align-items:center;gap:13px;color:var(--blue);font:11px 'DM Mono',monospace;margin-bottom:20px}
 .step div{color:#171717}
@@ -55,7 +55,7 @@ header>div{display:flex;align-items:center;gap:16px}
 .videohead{display:flex;justify-content:space-between;font-size:9px;margin:15px 0 9px}
 .videohead span:last-child{max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .videobox{position:relative;background:#080808;border:1px solid #222;border-radius:13px;overflow:hidden;min-height:250px;display:grid;place-items:center}
-.videobox video{width:100%;max-height:560px}
+.videobox video{width:100%;max-height:560px}#youtube-preview{display:block;width:100%;aspect-ratio:16/9;border:0;background:#080808}
 .videobox #empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:#101010;pointer-events:none;color:#fff}
 .videobox #empty b{border:1px solid #555;border-radius:50%;padding:14px;color:#fff}
 .videobox #empty strong{font-size:12px}.videobox #empty span{color:#aaa;font-size:10px}
@@ -106,5 +106,5 @@ footer{display:flex;justify-content:space-between;margin-top:28px;font-size:8px;
 .twitch-connect-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 4px}
 .twitch-connect-row .quiet{border:1px solid #e4e4e4;border-radius:999px;padding:8px 13px;color:#333;font-size:10px}
 .twitch-connect-row small{font-size:9px;color:#888}
-@media(max-width:850px){.layout{grid-template-columns:1fr}.auth-grid{grid-template-columns:1fr 380px;gap:30px}}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.export-panel{grid-column:auto}.auth-grid{grid-template-columns:1fr 380px;gap:30px}}
 @media(max-width:620px){.auth{padding:25px 17px}.auth-grid{grid-template-columns:1fr;gap:15px}.auth h1{font-size:48px}.auth form{padding:21px}header{padding:0 14px}.brand small,.email{display:none}.studio{padding:30px 13px}.hero h1{font-size:43px}.panel{padding:17px}.urlrow,.airow{flex-direction:column;align-items:stretch}.urlrow button,.airow button{width:100%}.videobox{min-height:200px}footer{flex-direction:column;gap:8px}}

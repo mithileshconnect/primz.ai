@@ -65,19 +65,19 @@ export async function onRequestPost({request,env}){
   }
   if(!["step","status"].includes(body.action)||!body.jobId)return json({error:"Unknown analysis action."},400);
   const job=await getJob(ctx,String(body.jobId));
-  if(body.action==="status")return json({jobId:job.id,status:job.status,completed:job.completed_batches,total:job.total_batches,error:job.error||null});
+  if(body.action==="status")return json({jobId:job.id,status:job.status,completed:job.completed_batches,total:job.total_batches,previewClips:finalClips(job.candidates||[],job.duration_seconds),error:job.error||null});
   if(job.status==="completed")return json({status:"completed",completed:job.completed_batches,total:job.total_batches,clips:finalClips(job.candidates||[],job.duration_seconds)});
   if(job.status==="failed")return json({error:job.error||"This analysis failed. Start again."},409);
   const index=Number(job.completed_batches)||0,batches=job.batches||[];if(index>=batches.length){const clips=finalClips(job.candidates||[],job.duration_seconds);await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+job.id,"PATCH",{status:"completed"});return json({status:"completed",completed:index,total:batches.length,clips})}
-  const last=job.last_request_at?Date.parse(job.last_request_at):0,wait=Math.max(0,MIN_GROQ_INTERVAL_MS-(Date.now()-last));if(wait>0)return json({waiting:true,retryAfterMs:wait,completed:index,total:batches.length},202);
+  const last=job.last_request_at?Date.parse(job.last_request_at):0,wait=Math.max(0,MIN_GROQ_INTERVAL_MS-(Date.now()-last));if(wait>0)return json({waiting:true,retryAfterMs:wait,completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);
   const batch=batches[index],model=env.GROQ_TEXT_MODEL||"openai/gpt-oss-120b";let found;
   try{found=await requestGroq(keys[batch.keyIndex%keys.length],model,batch,job.duration_seconds)}catch(e){
-   if((e.status===429||e.status>=500)&&keys.length>1){try{found=await requestGroq(keys[(batch.keyIndex+1)%keys.length],model,batch,job.duration_seconds)}catch(retry){if(retry.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,retry.retryAfter*1000),completed:index,total:batches.length},202);throw retry}}
-   else if(e.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,e.retryAfter*1000),completed:index,total:batches.length},202);
+   if((e.status===429||e.status>=500)&&keys.length>1){try{found=await requestGroq(keys[(batch.keyIndex+1)%keys.length],model,batch,job.duration_seconds)}catch(retry){if(retry.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,retry.retryAfter*1000),completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);throw retry}}
+   else if(e.status===429)return json({waiting:true,retryAfterMs:Math.max(60000,e.retryAfter*1000),completed:index,total:batches.length,previewClips:finalClips(job.candidates||[],job.duration_seconds)},202);
    else throw e;
   }
   const candidates=[...(job.candidates||[]),...found.map(c=>({...c,_chunkStart:Math.floor(batch.start/CHUNK_SECONDS)*CHUNK_SECONDS,_chunkEnd:Math.min(job.duration_seconds,(Math.floor(batch.start/CHUNK_SECONDS)+1)*CHUNK_SECONDS)}))],completed=index+1,status=completed>=batches.length?"completed":"processing",clips=status==="completed"?finalClips(candidates,job.duration_seconds):undefined;
   await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+job.id,"PATCH",{candidates,completed_batches:completed,last_request_at:new Date().toISOString(),status,error:null});
-  return json({status,completed,total:batches.length,clips});
+  return json({status,completed,total:batches.length,previewClips:finalClips(candidates,job.duration_seconds),clips});
  }catch(e){return json({error:e?.message||"Transcript analysis failed."},e?.status||500)}
 }

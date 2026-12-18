@@ -36,7 +36,7 @@ Twitch import supports Twitch clip links, not general channel pages or arbitrary
 - `GROQ_API_KEY`: Groq API key, configured as a secret. Never expose with a VITE_ prefix.
 - `VITE_TWITCH_CLIENT_ID`: Twitch Client ID, available to the frontend.
 - `TWITCH_CLIENT_ID`: same Twitch Client ID, available to Pages Functions.
-- Optional `GROQ_TEXT_MODEL`: defaults to `llama-3.3-70b-versatile`.
+- Optional `GROQ_TEXT_MODEL`: defaults to `openai/gpt-oss-120b`.
 
 Never commit API keys or Twitch client secrets. The Twitch public Client ID is not a secret.
 

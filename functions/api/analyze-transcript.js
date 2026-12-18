@@ -42,7 +42,7 @@ async function requestGroq(apiKey,model,chunk,duration){
  if(finishReason==="length")throw new Error("Groq cut off its plain-text response at the output-token limit. Preview: "+raw.slice(0,180));
  if(!raw||raw.toUpperCase()==="NONE")return [];
  // Plain-text delimiter format avoids Groq's unreliable constrained/free-form JSON generation.
- const match=raw.match(/CLIP\\s*\\|\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\|\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\|\\s*(\\d{1,3})\\s*\\|\\s*(.+)/i);
+ const match=raw.match(/CLIP\s*\|\s*(-?\d+(?:\.\d+)?)\s*\|\s*(-?\d+(?:\.\d+)?)\s*\|\s*(\d{1,3})\s*\|\s*(.+)/i);
  if(!match)throw new Error("Groq returned an unexpected clip format. Expected CLIP|start|end|score|title. Preview: "+raw.slice(0,180));
  return [{start:Number(match[1]),end:Number(match[2]),score:Number(match[3]),title:match[4].trim(),hook:"",reason:""}];
 }

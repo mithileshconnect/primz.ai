@@ -20,7 +20,7 @@ function parseSrt(srt,duration){
  return segments;
 }
 function makePrompt(){
- return 'Find the single best short-form moment in this transcript batch. Choose a complete, engaging 15-60 second moment. Prefer a strong hook, useful insight, surprising claim, funny exchange or story. Stay within the batch timestamps; do not invent anything. Reply with ONE compact JSON object only. No markdown, no explanation. Use exactly this schema: {"clips":[{"start":12.5,"end":38.0,"title":"Brief title","score":85}]}. If nothing qualifies, reply {"clips":[]}. Keep title under 8 words. start/end are numbers; score is an integer 1-100.';
+ return 'Find the single best short-form moment in this transcript batch: a complete, engaging 15-60 second moment. Prefer a strong hook, useful insight, surprising claim, funny exchange or story. Stay within the batch timestamps; do not invent anything. Reply in ONE plain-text line only, never JSON, markdown or explanation. Exact format: CLIP|start_seconds|end_seconds|score_1_to_100|short_title. Example: CLIP|42.3|66.8|85|Early vs Late Stream Debate. If nothing qualifies, reply exactly: NONE. Use absolute timestamps from the transcript.';
 }
 function splitIntoBatches(chunk){
  const batches=[];let current=[],chars=0,batchStart=chunk.start;
@@ -34,18 +34,17 @@ function splitIntoBatches(chunk){
  return batches;
 }
 async function requestGroq(apiKey,model,chunk,duration){
- const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_tokens:220,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+chunk.start+" to "+chunk.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
+ const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_tokens:100,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+chunk.start+" to "+chunk.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){const error=new Error(data.error?.message||"Groq request failed ("+response.status+").");error.status=response.status;throw error}
  const raw=String(data.choices?.[0]?.message?.content||"").trim();
- const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
- if(start<0||end<=start){
-  const reason=data.choices?.[0]?.finish_reason==="length"?"Groq cut off its response at the output-token limit.":"Groq did not return a complete JSON object.";
-  throw new Error(reason+" Response preview: "+raw.slice(0,180));
- }
- let parsed;try{parsed=JSON.parse(raw.slice(start,end+1))}catch{throw new Error("Groq returned incomplete or malformed JSON. Finish reason: "+String(data.choices?.[0]?.finish_reason||"unknown")+". Preview: "+raw.slice(0,180))}
- if(!Array.isArray(parsed.clips))throw new Error("Groq JSON did not contain a clips array.");
- return parsed.clips.filter(c=>c&&Number.isFinite(Number(c.start))&&Number.isFinite(Number(c.end))).map(c=>({...c,hook:String(c.hook||""),reason:String(c.reason||"")}));
+ const finishReason=String(data.choices?.[0]?.finish_reason||"unknown");
+ if(finishReason==="length")throw new Error("Groq cut off its plain-text response at the output-token limit. Preview: "+raw.slice(0,180));
+ if(!raw||raw.toUpperCase()==="NONE")return [];
+ // Plain-text delimiter format avoids Groq's unreliable constrained/free-form JSON generation.
+ const match=raw.match(/CLIP\\s*\\|\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\|\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\|\\s*(\\d{1,3})\\s*\\|\\s*(.+)/i);
+ if(!match)throw new Error("Groq returned an unexpected clip format. Expected CLIP|start|end|score|title. Preview: "+raw.slice(0,180));
+ return [{start:Number(match[1]),end:Number(match[2]),score:Number(match[3]),title:match[4].trim(),hook:"",reason:""}];
 }
 export async function onRequestPost({request,env}){
  try{

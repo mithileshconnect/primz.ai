@@ -95,7 +95,7 @@ async function saveHistory(foundClips){
   if(saved.error)throw saved.error;
  }catch(e){console.warn('Primz history was not saved:',e.message);notice('Clips found. To enable saved history, run supabase/schema.sql in your Primz Supabase project.','warning')}
 }
-const DEBUG_ANALYSIS_JOB_KEY='primz_debug_analysis_job_ZIPCptw_Otg_v2';
+const DEBUG_ANALYSIS_JOB_KEY='primz_debug_analysis_job_ZIPCptw_Otg_v3';
 async function transcriptApi(token,payload){
  const r=await fetch('/api/analyze-transcript',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
  const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'AI analysis failed.');return d;
@@ -119,10 +119,10 @@ async function runTranscriptAnalysis(token){
   const pct=total?Math.min(99,completed/total*100):5;
   if(result.waiting){
    const wait=Math.max(1000,Number(result.retryAfterMs)||1000),until=Date.now()+wait;
-   while(Date.now()<until){const left=Math.ceil((until-Date.now())/1000);progress('Groq rate limit — next batch in '+left+'s · '+completed+'/'+total+' complete',pct);await new Promise(resolve=>setTimeout(resolve,Math.min(1000,until-Date.now())))}
+   while(Date.now()<until){const left=Math.ceil((until-Date.now())/1000);progress((result.stage==='ranking'?'Comparing the strongest moments across the stream — ':'Groq rate limit — next batch in ')+left+'s · '+completed+'/'+total+' complete',pct);await new Promise(resolve=>setTimeout(resolve,Math.min(1000,until-Date.now())))}
    continue;
   }
-  progress('Groq analysed batch '+completed+' of '+total+'…',pct);
+  progress(result.status==='ranking'?'Comparing candidates across the full stream…':'Groq analysed batch '+completed+' of '+total+'…',pct);
   if(Array.isArray(result.previewClips)&&result.previewClips.length){
    const previousTitle=selected?.title;
    clips=result.previewClips;

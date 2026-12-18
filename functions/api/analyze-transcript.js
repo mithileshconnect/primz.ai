@@ -20,7 +20,7 @@ function parseSrt(srt,duration){
  return segments;
 }
 function makePrompt(){
- return 'You are Primz, an expert short-form video editor. From ONLY this short transcript section of a longer video, select up to 2 compelling, self-contained moments. Prioritize strong hooks, surprising claims, useful advice, humour, emotional turns, stories and debate. Avoid intros, dead air, repeated points and contextless fragments. Use only supplied absolute video timestamps. Each clip must be 15 to 60 seconds and must stay entirely inside the supplied section. Do not invent dialogue. Return JSON only: {"clips":[{"start":123.4,"end":158.2,"title":"Short title","hook":"Why the opening grabs attention","reason":"Why this moment works","score":92}]}. Scores 1-100.';
+ return 'Select up to 2 strong short-form video moments from the transcript. Prefer hooks, useful advice, surprising claims, humour, stories or debate. Avoid intros and incomplete thoughts. Use only timestamps shown in the transcript. Each moment must be 15-60 seconds and within this batch. Do not invent content. Output one valid JSON object only, with no markdown or extra text. Exact format: {"clips":[{"start":12.5,"end":38.0,"title":"Short title","hook":"Short hook explanation","reason":"Why this moment is engaging","score":85}]}. If no good moments exist, output {"clips":[]}. start and end must be numbers; score must be an integer from 1 to 100.';
 }
 function splitIntoBatches(chunk){
  const batches=[];let current=[],chars=0,batchStart=chunk.start;
@@ -34,11 +34,15 @@ function splitIntoBatches(chunk){
  return batches;
 }
 async function requestGroq(apiKey,model,chunk,duration){
- const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:.2,max_tokens:700,response_format:{type:"json_object"},messages:[{role:"system",content:makePrompt()},{role:"user",content:"Full video duration: "+duration+" seconds. Analyse section "+chunk.start+" to "+chunk.end+" seconds. All timestamps below are absolute timestamps from the original video:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
+ const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_tokens:500,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+chunk.start+" to "+chunk.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){const error=new Error(data.error?.message||"Groq request failed ("+response.status+").");error.status=response.status;throw error}
- let parsed;try{parsed=JSON.parse(data.choices?.[0]?.message?.content||"{}")}catch{throw new Error("Groq returned invalid JSON for a transcript section.")}
- return Array.isArray(parsed.clips)?parsed.clips:[];
+ const raw=String(data.choices?.[0]?.message?.content||"").trim();
+ const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
+ if(start<0||end<=start)throw new Error("Groq did not return a JSON object. Response: "+raw.slice(0,220));
+ let parsed;try{parsed=JSON.parse(raw.slice(start,end+1))}catch{throw new Error("Groq returned malformed JSON. Response: "+raw.slice(0,220))}
+ if(!Array.isArray(parsed.clips))throw new Error("Groq JSON did not contain a clips array.");
+ return parsed.clips.filter(c=>c&&Number.isFinite(Number(c.start))&&Number.isFinite(Number(c.end)));
 }
 export async function onRequestPost({request,env}){
  try{

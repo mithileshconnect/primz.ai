@@ -50,7 +50,15 @@ Twitch import supports Twitch clip links, not general channel pages or arbitrary
 - `POST /api/apify`: authenticated, server-side Actor runner. Send `{ "kind": "transcript" | "clipper", "input": { ...actor-specific input... } }`. The API returns dataset items; Actor IDs and input schemas must match the selected Actors.
 - `POST /api/storage`: authenticated B2 S3 pre-signed URL service. Send `{ "action": "upload", "filename": "source.mp4", "contentType": "video/mp4" }` to receive a private upload URL. Send `{ "action": "download", "key": "users/<your-user-id>/..." }` for a short-lived download URL. Browser uploads go directly to B2.
 
-The Apify and B2 endpoints are integration primitives; the current browser workflow still uses Groq transcription/moment ranking and browser WebM export until the chosen Actor input/output formats are wired into the UI.
+The browser workflow now optionally uploads local/Twitch source files to private B2 before analysis and saves detected job/clip metadata to Supabase when the schema below is installed. It still uses Groq Whisper + GPT-OSS for transcription/moment ranking and browser WebM export. Apify is available as an authenticated Actor-runner endpoint, but the selected Actor schemas and result formats must be wired before it can replace those steps.
+
+### Database setup
+
+Run `supabase/schema.sql` in the SQL editor of the dedicated Primz Supabase project. This creates per-user job and clip history tables with row-level security. Configure the same project's URL and publishable/anon key in both the Pages build variables and runtime variables.
+
+### Backblaze bucket CORS
+
+For browser uploads, configure the private B2 bucket's CORS rules to allow `PUT` from your production app origin (and any preview origin you intend to test), with the `Content-Type` request header. Do not make the bucket public; uploads and downloads use short-lived signed URLs.
 
 Never commit API keys or Twitch client secrets. The Twitch public Client ID is not a secret.
 

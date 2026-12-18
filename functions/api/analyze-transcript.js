@@ -10,13 +10,27 @@ function splitIntoBatches(segments,start,end){
  for(const s of segments){const len=s.text.length+40,exceeds=current.length&&(chars+len>MAX_BATCH_CHARS||s.end-batchStart>MAX_BATCH_SECONDS);if(exceeds){batches.push({start:batchStart,end:current.at(-1).end,segments:current});current=[];chars=0;batchStart=s.start}current.push(s);chars+=len}
  if(current.length)batches.push({start:batchStart,end:Math.min(end,current.at(-1).end),segments:current});return batches;
 }
-function makePrompt(){return "Find the single best short-form moment in this transcript batch: a complete, engaging 15-60 second moment. Prefer a strong hook, useful insight, surprising claim, funny exchange or story. Stay within the batch timestamps; do not invent anything. Reply in ONE plain-text line only, never JSON, markdown or explanation. Exact format: CLIP|start_seconds|end_seconds|score_1_to_100|short_title. Example: CLIP|42.3|66.8|85|Early vs Late Stream Debate. If nothing qualifies, reply exactly: NONE. Use absolute timestamps from the transcript."}
+function makePrompt(){return [
+"You are an expert short-form video editor. Find up to 5 genuinely strong, standalone clips in this transcript batch. Do NOT force clips: return NONE if there are no good moments.",
+"A good clip should make sense to someone who has not watched the full video; have an immediate hook, tension, curiosity, a surprising point, funny beat, useful insight, or compelling story; and deliver a clear payoff, reveal, punchline, conclusion, or satisfying moment.",
+"It should feel natural as a 15-60 second short, with enough setup and context but no dead air, rambling, repetition, greetings, housekeeping, or incomplete thoughts. Be faithful to the transcript; never invent dialogue, context, or events.",
+"Score each candidate from 1-100 using this rubric: hook / scroll-stopping power 0-25; payoff / satisfying or valuable moment 0-25; standalone clarity and context 0-20; emotion, humour, surprise, tension, or novelty 0-15; conciseness and pacing 0-15.",
+"Only return candidates scoring 65 or higher. Prefer distinct moments; do not return overlapping clips or multiple cuts of the same moment. Choose precise start/end timestamps that include the full thought and payoff, usually 15-60 seconds. Use absolute timestamps and stay inside this batch.",
+"Output ONLY one candidate per line in this exact format: CLIP|start_seconds|end_seconds|score_1_to_100|short_title. Return at most 5 lines. No numbering, markdown, JSON, explanations, or extra text. If nothing qualifies, output exactly: NONE."
+].join(" ");}
 function parseClip(raw){
- if(!raw||raw.toUpperCase()==="NONE")return [];
- const cleaned=raw.replace(/[\u200B-\u200D\uFEFF]/g,"").replace(/[｜¦]/g,"|"),line=cleaned.split(/\r?\n/).map(x=>x.trim().replace(/^`+|`+$/g,"").replace(/^["']|["']$/g,"")).find(x=>/^CLIP\s*\|/i.test(x)),fields=line?line.split("|").map(x=>x.trim()):[];
- const start=Number(fields[1]),end=Number(fields[2]),score=Number(fields[3]),title=fields.slice(4).join("|").trim();
- if(fields.length<5||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||!title)throw new Error("Groq returned an unreadable clip line. Preview: "+raw.slice(0,180));
- return [{start,end,score,title,hook:"",reason:""}];
+ if(!raw||raw.trim().toUpperCase()==="NONE")return [];
+ const cleaned=raw.replace(/[\\u200B-\\u200D\\uFEFF]/g,"").replace(/[｜¦]/g,"|");
+ const lines=cleaned.split(/\\r?\\n/).map(x=>x.trim().replace(/^\x60+|\x60+$/g,"").replace(/^["\']|["\']$/g,"")).filter(x=>/^CLIP\\s*\\|/i.test(x));
+ if(!lines.length)throw new Error("Groq returned no readable clip lines. Preview: "+raw.slice(0,180));
+ const clips=[];
+ for(const line of lines.slice(0,5)){
+  const fields=line.split("|").map(x=>x.trim()),start=Number(fields[1]),end=Number(fields[2]),score=Number(fields[3]),title=fields.slice(4).join("|").trim();
+  if(fields.length<5||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||!title)continue;
+  if(end<=start||end-start<12||end-start>65)continue;
+  clips.push({start,end,score,title,hook:"",reason:""});
+ }
+ return clips;
 }
 async function requestGroq(apiKey,model,batch,duration){
  const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_completion_tokens:512,reasoning_effort:"low",include_reasoning:false,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+batch.start+" to "+batch.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+batch.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});

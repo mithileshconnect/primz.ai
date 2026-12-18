@@ -34,7 +34,7 @@ function splitIntoBatches(chunk){
  return batches;
 }
 async function requestGroq(apiKey,model,chunk,duration){
- const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_tokens:100,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+chunk.start+" to "+chunk.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
+ const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model,temperature:0,max_completion_tokens:512,reasoning_effort:"low",include_reasoning:false,messages:[{role:"system",content:makePrompt()},{role:"user",content:"Video duration: "+duration+" seconds. This batch covers "+chunk.start+" to "+chunk.end+" seconds. Timestamps are absolute seconds in the original video. Transcript:\n"+chunk.segments.map(s=>"["+s.start+"-"+s.end+"] "+s.text).join("\n")}]})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok){const error=new Error(data.error?.message||"Groq request failed ("+response.status+").");error.status=response.status;throw error}
  const raw=String(data.choices?.[0]?.message?.content||"").trim();

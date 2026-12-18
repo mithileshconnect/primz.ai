@@ -95,7 +95,7 @@ async function saveHistory(foundClips){
   if(saved.error)throw saved.error;
  }catch(e){console.warn('Primz history was not saved:',e.message);notice('Clips found. To enable saved history, run supabase/schema.sql in your Primz Supabase project.','warning')}
 }
-const DEBUG_ANALYSIS_JOB_KEY='primz_debug_analysis_job_ZIPCptw_Otg_v1';
+const DEBUG_ANALYSIS_JOB_KEY='primz_debug_analysis_job_ZIPCptw_Otg_v2';
 async function transcriptApi(token,payload){
  const r=await fetch('/api/analyze-transcript',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(payload)});
  const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'AI analysis failed.');return d;

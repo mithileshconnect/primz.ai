@@ -1,6 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const CHUNK_SECONDS=30*60;
-const MAX_DURATION=3*60*60;
+const MAX_DURATION=6*60*60;
 const MAX_TRANSCRIPT_CHARS=8_000_000;
 
 function parseSrt(srt,duration){
@@ -35,7 +35,7 @@ export async function onRequestPost({request,env}){
   const check=await fetch(new URL("/auth/v1/user",supa),{headers:{apikey:anon,Authorization:"Bearer "+token}});
   if(!check.ok)return json({error:"Your session expired. Sign in again."},401);
   const body=await request.json().catch(()=>null),duration=Number(body?.duration),srt=String(body?.transcript||"");
-  if(!Number.isFinite(duration)||duration<=0||duration>MAX_DURATION||!srt||srt.length>MAX_TRANSCRIPT_CHARS)return json({error:"Transcript or video duration is invalid. Maximum supported duration is 3 hours."},400);
+  if(!Number.isFinite(duration)||duration<=0||duration>MAX_DURATION||!srt||srt.length>MAX_TRANSCRIPT_CHARS)return json({error:"Transcript or video duration is invalid. Maximum supported duration is 6 hours."},400);
   const segments=parseSrt(srt,duration);
   if(!segments.length)return json({error:"The subtitles did not contain readable timestamps."},422);
   const chunks=[];

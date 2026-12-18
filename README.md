@@ -37,6 +37,20 @@ Twitch import supports Twitch clip links, not general channel pages or arbitrary
 - `VITE_TWITCH_CLIENT_ID`: Twitch Client ID, available to the frontend.
 - `TWITCH_CLIENT_ID`: same Twitch Client ID, available to Pages Functions.
 - Optional `GROQ_TEXT_MODEL`: defaults to `openai/gpt-oss-120b`.
+- `APIFY_API_TOKEN`: Apify API token (secret).
+- `APIFY_TRANSCRIPT_ACTOR_ID`: Actor ID in Apify's `username~actor-name` format.
+- `APIFY_CLIPPER_ACTOR_ID`: Actor ID in Apify's `username~actor-name` format.
+- `B2_KEY_ID`, `B2_APPLICATION_KEY`: Backblaze B2 S3-compatible credentials (secrets).
+- `B2_BUCKET`: private B2 bucket name.
+- `B2_S3_ENDPOINT`: regional endpoint, e.g. `https://s3.us-west-004.backblazeb2.com`.
+
+## New integration endpoints
+
+- `GET /api/config`: reports which integrations are configured (never returns credentials).
+- `POST /api/apify`: authenticated, server-side Actor runner. Send `{ "kind": "transcript" | "clipper", "input": { ...actor-specific input... } }`. The API returns dataset items; Actor IDs and input schemas must match the selected Actors.
+- `POST /api/storage`: authenticated B2 S3 pre-signed URL service. Send `{ "action": "upload", "filename": "source.mp4", "contentType": "video/mp4" }` to receive a private upload URL. Send `{ "action": "download", "key": "users/<your-user-id>/..." }` for a short-lived download URL. Browser uploads go directly to B2.
+
+The Apify and B2 endpoints are integration primitives; the current browser workflow still uses Groq transcription/moment ranking and browser WebM export until the chosen Actor input/output formats are wired into the UI.
 
 Never commit API keys or Twitch client secrets. The Twitch public Client ID is not a secret.
 

@@ -123,6 +123,14 @@ async function runTranscriptAnalysis(token){
    continue;
   }
   progress('Groq analysed batch '+completed+' of '+total+'…',pct);
+  if(Array.isArray(result.previewClips)&&result.previewClips.length){
+   const previousTitle=selected?.title;
+   clips=result.previewClips;
+   showClips();
+   const keepIndex=previousTitle?clips.findIndex(c=>c.title===previousTitle):-1;
+   await choose(keepIndex>=0?keepIndex:0);
+   $('#count').textContent=clips.length+' EARLY CLIPS';
+  }
   if(result.status==='completed'){localStorage.removeItem(DEBUG_ANALYSIS_JOB_KEY);return result.clips||[]}
  }
 }

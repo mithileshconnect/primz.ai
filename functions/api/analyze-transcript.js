@@ -11,14 +11,16 @@ function splitIntoBatches(segments,start,end){
  if(current.length)batches.push({start:batchStart,end:Math.min(end,current.at(-1).end),segments:current});return batches;
 }
 function makePrompt(){return [
-"You are an expert short-form video editor. Find up to 5 genuinely strong, standalone clips in this transcript batch. Do NOT force clips: return NONE if there are no good moments.",
-"A good clip should make sense to someone who has not watched the full video; have an immediate hook, tension, curiosity, a surprising point, funny beat, useful insight, or compelling story; and deliver a clear payoff, reveal, punchline, conclusion, or satisfying moment.",
-"It should feel natural as a 15-60 second short, with enough setup and context but no dead air, rambling, repetition, greetings, housekeeping, or incomplete thoughts. Be faithful to the transcript; never invent dialogue, context, or events.",
-"Score each candidate from 1-100 using this rubric: hook / scroll-stopping power 0-25; payoff / satisfying or valuable moment 0-25; standalone clarity and context 0-20; emotion, humour, surprise, tension, or novelty 0-15; conciseness and pacing 0-15.",
-"Only return candidates scoring 65 or higher. Prefer distinct moments; do not return overlapping clips or multiple cuts of the same moment. Choose precise start/end timestamps that include the full thought and payoff, usually 15-60 seconds. Use absolute timestamps and stay inside this batch.",
-"Output ONLY one candidate per line in this exact format: CLIP|start_seconds|end_seconds|score_1_to_100|short_title. Return at most 5 lines. No numbering, markdown, JSON, explanations, or extra text. If nothing qualifies, output exactly: NONE."
-].join(" ");}
-function parseClip(raw){
+"You are a ruthless senior short-form editor selecting only moments that would make a stranger stop scrolling. Quality is far more important than quantity. Most transcript sections should produce NONE.",
+"Find at most 2 exceptional standalone clips in this batch. Do not fill a quota. A clip must have a clear mini-story or moment: setup/context, an interesting escalation or turn, and a payoff/reaction/punchline/reveal. The viewer should understand why the moment matters without seeing the rest of the stream.",
+"Prioritise genuinely funny exchanges with a punchline or strong reaction; unexpected or outrageous moments; heated but understandable debate; surprising reveals; impressive skill or meaningful failure; strong opinions with a memorable point; emotional reactions; and chat interactions that build to a payoff. For gaming/streamer footage, prioritise authentic reactions, escalating chaos, funny fails, impressive plays, and exchanges where streamer and chat build to a payoff.",
+"Reject ordinary conversation, routine gameplay narration, reading usernames/donations, greetings, filler, repeated jokes, random trivia with no payoff, vague topics, incomplete thoughts, context-dependent references, and moments that are only mildly interesting. An unusual topic is NOT enough. Do not mistake loudness, profanity, or high energy for entertainment.",
+"Be faithful to the transcript. Never invent a reaction, visual event, punchline, or context not supported by the words. If the transcript alone does not establish a compelling moment, reject it rather than guessing what the video shows.",
+"Score strictly: immediate hook 0-20; satisfying payoff/punchline/reveal 0-25; understandable without prior context 0-20; genuine humour/emotion/surprise/tension/skill 0-20; tight pacing and clean in/out points 0-15. Ordinary conversation should score below 70. A strong topic without a payoff should score below 75.",
+"Only return clips scoring 80 or higher. Prefer 15-45 seconds; use up to 60 seconds only when every part is necessary for setup and payoff. Start as late as possible without losing context and end immediately after the payoff. Never cut off a sentence, joke, or reaction. Avoid overlaps and duplicate angles.",
+"Titles must be short, specific, curiosity-driven descriptions of what actually happens, not generic topic labels. Do not exaggerate.",
+"Output ONLY one candidate per line in this exact format: CLIP|start_seconds|end_seconds|score_1_to_100|short_title. Return at most 2 lines. No numbering, markdown, JSON, explanations, or extra text. If no exceptional moment exists, output exactly: NONE."
+].join(" ");}function parseClip(raw){
  if(!raw||raw.trim().toUpperCase()==="NONE")return [];
  const cleaned=raw.replace(/[\\u200B-\\u200D\\uFEFF]/g,"").replace(/[｜¦]/g,"|");
  const lines=cleaned.split(/\\r?\\n/).map(x=>x.trim().replace(/^\x60+|\x60+$/g,"").replace(/^["\']|["\']$/g,"")).filter(x=>/^CLIP\\s*\\|/i.test(x));
@@ -27,7 +29,7 @@ function parseClip(raw){
  for(const line of lines.slice(0,5)){
   const fields=line.split("|").map(x=>x.trim()),start=Number(fields[1]),end=Number(fields[2]),score=Number(fields[3]),title=fields.slice(4).join("|").trim();
   if(fields.length<5||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(score)||!title)continue;
-  if(end<=start||end-start<12||end-start>65)continue;
+  if(end<=start||end-start<12||end-start>60||score<80)continue;
   clips.push({start,end,score,title,hook:"",reason:""});
  }
  return clips;
@@ -48,7 +50,7 @@ async function db(url,anon,token,path,method="GET",body){
 }
 function finalClips(candidates,duration){
  const clips=candidates.map(c=>{let a=Number(c.start)||0,b=Number(c.end)||0;if(c._chunkStart>0&&a<c._chunkStart&&b<=CHUNK_SECONDS+65){a+=c._chunkStart;b+=c._chunkStart}const start=Math.max(c._chunkStart,0,a),end=Math.min(duration,c._chunkEnd,b);return{start:Number(start.toFixed(2)),end:Number(end.toFixed(2)),title:String(c.title||"Highlight").slice(0,90),hook:String(c.hook||"").slice(0,160),reason:String(c.reason||"").slice(0,180),score:Math.max(1,Math.min(100,Math.round(Number(c.score)||75)))}}).filter(c=>c.end>c.start&&c.end-c.start>=12&&c.end-c.start<=65).sort((a,b)=>b.score-a.score);
- const selected=[];for(const c of clips){if(selected.every(x=>c.end<=x.start||c.start>=x.end))selected.push(c);if(selected.length>=12)break}return selected.sort((a,b)=>a.start-b.start);
+ const selected=[];for(const c of clips){if(selected.every(x=>c.end<=x.start||c.start>=x.end))selected.push(c);if(selected.length>=8)break}return selected.sort((a,b)=>a.start-b.start);
 }
 async function getJob(ctx,id){const rows=await db(ctx.url,ctx.anon,ctx.token,"primz_analysis_jobs?id=eq."+encodeURIComponent(id)+"&user_id=eq."+encodeURIComponent(ctx.user.id)+"&select=*");if(!rows.length)throw Object.assign(new Error("Analysis job not found. Start a new analysis."),{status:404});return rows[0]}
 export async function onRequestPost({request,env}){
